@@ -1,0 +1,15 @@
+{
+  "name": "math-quest",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An adaptive math adventure for curious kids, with an optional AI tutor.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node tests/generators.test.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0"
+  },
+  "engines": { "node": ">=18" }
+}
