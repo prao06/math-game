@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Math Quest</title>
+  <meta name="description" content="An adaptive math adventure for curious kids.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🦉</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a href="#/" class="logo">🦉 <span>Math Quest</span></a>
+    <nav>
+      <a href="#/learn">📚 Learn</a>
+      <a href="#/trophies">🏆 Trophies</a>
+      <a href="#/grownups" class="muted">Grown-ups</a>
+    </nav>
+  </header>
+  <main id="app" aria-live="polite"></main>
+  <canvas id="confetti" aria-hidden="true"></canvas>
+  <div id="toast" role="status"></div>
+  <noscript>Math Quest needs JavaScript turned on.</noscript>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
