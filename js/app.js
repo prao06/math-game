@@ -47,14 +47,15 @@ function renderWelcome() {
     </div>`;
   const pickAv = (a) => { avatar = a; document.querySelectorAll('#avatars button').forEach((b) => (b.style.outline = b.dataset.a === a ? '4px solid var(--brand)' : '')); };
   pickAv(avatar);
-  document.getElementById('avatars').onclick = (e) => e.target.dataset.a && pickAv(e.target.dataset.a);
+  document.getElementById('avatars').onclick = (e) => { if (e.target.dataset.a) pickAv(e.target.dataset.a); };
   const start = () => {
     const name = document.getElementById('name').value.trim();
     if (!name) return toast('Type your name first!');
     S.name = name; S.avatar = avatar; save(S); route();
   };
   document.getElementById('start').onclick = start;
-  document.getElementById('name').onkeydown = (e) => e.key === 'Enter' && start();
+  // Block body on purpose: a handler that returns false cancels the keypress, which blocked typing.
+  document.getElementById('name').onkeydown = (e) => { if (e.key === 'Enter') start(); };
   document.getElementById('name').focus();
 }
 
@@ -365,7 +366,7 @@ function renderChat(el) {
     } catch (e) { pending.textContent = `Oops, my feathers got tangled. (${e.message})`; }
   };
   document.getElementById('chatForm').onsubmit = (e) => { e.preventDefault(); const i = document.getElementById('chatIn'); send(i.value); i.value = ''; };
-  document.getElementById('suggest').onclick = (e) => e.target.tagName === 'BUTTON' && send(e.target.textContent);
+  document.getElementById('suggest').onclick = (e) => { if (e.target.tagName === 'BUTTON') send(e.target.textContent); };
 }
 
 // ---------------- Trophies ----------------
