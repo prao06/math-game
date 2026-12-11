@@ -434,7 +434,12 @@ function renderGrownups() {
     a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' }));
     a.download = 'math-quest-progress.json'; a.click();
   };
-  document.getElementById('wipe').onclick = () => { if (confirm('Erase all progress, XP and badges?')) { S = reset(); go('#/'); route(); } };
+  // Two-step confirm inside the page (browser confirm() dialogs are blocked in some embeds).
+  const wipe = document.getElementById('wipe');
+  wipe.onclick = () => {
+    if (!wipe.dataset.armed) { wipe.dataset.armed = '1'; wipe.textContent = 'Tap again to erase everything'; setTimeout(() => { delete wipe.dataset.armed; wipe.textContent = 'Reset all progress'; }, 4000); return; }
+    S = reset(); go('#/'); route();
+  };
 }
 
 // Test hook: only exposed with ?debug in the URL.
