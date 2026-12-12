@@ -2,7 +2,14 @@
 import { TOPICS, MAX_LEVEL, topicById } from './topics/index.js';
 import { pick } from './util.js';
 
-const KEY = 'mathquest.v1';
+// Guests save on this device only. A signed-in player has their own copy here too, kept in step with the server.
+const GUEST_KEY = 'mathquest.v1';
+let KEY = GUEST_KEY;
+export const useProfile = (user) => { KEY = user ? `${GUEST_KEY}@${user}` : GUEST_KEY; };
+export const forgetProfile = (user) => localStorage.removeItem(user ? `${GUEST_KEY}@${user}` : GUEST_KEY);
+let onSaved = null;
+/** Called after every save, e.g. to send progress to the server. */
+export const onSave = (fn) => { onSaved = fn; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export const RANKS = ['Number Newbie', 'Counting Cadet', 'Sum Explorer', 'Pattern Detective', 'Prime Hunter', 'Fraction Wizard', 'Algebra Knight', 'Math Master', 'Number Legend', 'Infinity Champion'];
@@ -16,17 +23,21 @@ const fresh = () => ({
   settings: { enabled: TOPICS.map((t) => t.id), sound: true, readAloud: true, ai: true, story: true, passcode: '' },
 });
 
-export function load() {
-  try {
-    const s = JSON.parse(localStorage.getItem(KEY));
-    if (!s) return fresh();
-    const base = fresh();
-    // Merge so newly added topics/settings appear for existing players.
-    return { ...base, ...s, topics: { ...base.topics, ...s.topics }, settings: { ...base.settings, ...s.settings } };
-  } catch { return fresh(); }
+/** Fill in anything missing, so newly added topics/settings appear for existing players. */
+export function hydrate(s) {
+  const base = fresh();
+  if (!s || typeof s !== 'object') return base;
+  return { ...base, ...s, topics: { ...base.topics, ...s.topics }, settings: { ...base.settings, ...s.settings } };
 }
-export const save = (s) => localStorage.setItem(KEY, JSON.stringify(s));
-export const reset = () => { localStorage.removeItem(KEY); return fresh(); };
+export function load() {
+  try { return hydrate(JSON.parse(localStorage.getItem(KEY))); } catch { return fresh(); }
+}
+/** Save on this device only. */
+export const saveLocal = (s) => localStorage.setItem(KEY, JSON.stringify(s));
+/** Save on this device, and to the server when signed in. */
+export const save = (s) => { saveLocal(s); onSaved?.(s); };
+export const reset = () => fresh();
+export const hasProgress = (s) => s.answered > 0 || s.lessonsDone.length > 0;
 
 export const topicLevel = (s, id) => clamp(Math.round(s.topics[id]?.rating ?? 1), 1, MAX_LEVEL);
 export const playerLevel = (xp) => Math.floor(Math.sqrt(xp / 60)) + 1;

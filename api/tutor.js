@@ -5,7 +5,11 @@
 //   ANTHROPIC_API_KEY  (required for AI features)
 //   TUTOR_PASSCODE     (optional; if set, requests must send the same value in x-tutor-passcode)
 //   TUTOR_MODEL        (optional; defaults to claude-opus-5-5)
+// When player logins are switched on (PLAYERS), only signed-in players (or the passcode) can use the tutor,
+// so strangers can't spend your API key.
 import Anthropic from '@anthropic-ai/sdk';
+import { loginEnabled, verifyToken } from './_lib/accounts.js';
+import { getStore } from './_lib/store.js';
 
 const MODEL = process.env.TUTOR_MODEL || 'claude-opus-5-5';
 let client;
@@ -43,10 +47,15 @@ const clip = (v, n) => String(v ?? '').slice(0, n);
 
 export default async function handler(req, res) {
   const send = (code, obj) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(obj)); };
-  if (req.method === 'GET') return send(200, { ok: !!process.env.ANTHROPIC_API_KEY });
+  const store = getStore();
+  const needsLogin = loginEnabled() && !!store;
+  if (req.method === 'GET') return send(200, { ok: !!process.env.ANTHROPIC_API_KEY, needsLogin });
   if (req.method !== 'POST') return send(405, { error: 'Method not allowed' });
   if (!process.env.ANTHROPIC_API_KEY) return send(503, { error: 'AI tutor is not configured' });
-  if (process.env.TUTOR_PASSCODE && req.headers['x-tutor-passcode'] !== process.env.TUTOR_PASSCODE) return send(401, { error: 'Wrong passcode' });
+  const passOK = !!process.env.TUTOR_PASSCODE && req.headers['x-tutor-passcode'] === process.env.TUTOR_PASSCODE;
+  const userOK = needsLogin && !!verifyToken(req.headers['x-mq-token'], store.secret);
+  if (needsLogin && !passOK && !userOK) return send(401, { error: 'Log in to talk to Professor Owl' });
+  if (!needsLogin && process.env.TUTOR_PASSCODE && !passOK) return send(401, { error: 'Wrong passcode' });
 
   const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const build = PROMPTS[b.mode];

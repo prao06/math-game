@@ -1,10 +1,12 @@
 // Client for the optional AI tutor (api/tutor.js). Every feature degrades gracefully when it's absent.
-let status = null; // null = unknown, true/false after probing
+import { token } from './account.js';
+
+let probe = null; // the server's answer: { ok, needsLogin }
 
 async function call(body, passcode) {
   const res = await fetch('api/tutor', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(passcode ? { 'x-tutor-passcode': passcode } : {}) },
+    headers: { 'Content-Type': 'application/json', ...(passcode ? { 'x-tutor-passcode': passcode } : {}), ...(token() ? { 'x-mq-token': token() } : {}) },
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
@@ -12,14 +14,19 @@ async function call(body, passcode) {
   return data;
 }
 
+async function check() {
+  probe ??= fetch('api/tutor', { method: 'GET' }).then((r) => r.json()).catch(() => ({}));
+  return probe;
+}
+/** Can this player use the tutor right now? (When logins are on, only signed-in players can.) */
 export async function available() {
-  if (status !== null) return status;
-  try {
-    const r = await fetch('api/tutor', { method: 'GET' });
-    const d = await r.json();
-    status = !!d.ok;
-  } catch { status = false; }
-  return status;
+  const d = await check();
+  return !!d.ok && (!d.needsLogin || !!token());
+}
+/** True when the tutor is set up but this player must log in to use it. */
+export async function needsLogin() {
+  const d = await check();
+  return !!d.ok && !!d.needsLogin && !token();
 }
 
 const plain = (h) => h.replace(/<sup>(\d+)<\/sup>/g, '^$1').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
