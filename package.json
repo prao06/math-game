@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node tests/generators.test.mjs && node tests/middleware.test.mjs"
+    "test": "node tests/generators.test.mjs && node tests/middleware.test.mjs && node tests/progress.test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

@@ -47,6 +47,12 @@ Open http://localhost:3000. The game works without an AI key. To turn on the AI 
 ANTHROPIC_API_KEY=sk-ant-... npm start
 ```
 
+To try logins locally (progress is saved as files in `.data/`):
+
+```bash
+PLAYERS="maya:tiger7" npm start
+```
+
 ## Deploy (Vercel)
 
 1. Import this repository into Vercel. It needs no build step: the static files are served as they are, and `api/tutor.js` becomes a serverless function.
@@ -55,6 +61,25 @@ ANTHROPIC_API_KEY=sk-ant-... npm start
    - `TUTOR_PASSCODE` (**recommended**): any secret word. Without it, anyone who finds your URL can use your API key through the tutor. Enter the same word on the Grown-ups page.
    - `TUTOR_MODEL` (optional): defaults to `claude-opus-5-5`.
    - `SITE_PASSWORD` (optional): locks the whole site. The browser asks for a username and password: type anything as the username, and this as the password. It also protects the tutor, so you can skip `TUTOR_PASSCODE` when it is set. Leave it unset for an open site. The check is in `middleware.js`.
+
+### Player logins (save progress across devices)
+
+Without logins, progress is kept in the browser: it stays on that one device, and clearing the browser loses it. With logins, each player's progress is also saved on the server, so they can carry on from any device.
+
+1. **Add a database.** In Vercel → math-quest → **Storage** → **Create Database** → **Upstash for Redis** (the free plan is enough) → connect it to this project. This adds `KV_REST_API_URL` and `KV_REST_API_TOKEN` for you.
+2. **Add the players.** Add the environment variable `PLAYERS`, one `name:password` per player, separated by commas:
+   `PLAYERS = maya:tiger7, ravi:moon3`
+   Names: letters, digits, `-` and `_` (case doesn't matter). Passwords: anything without a comma. Use passwords made up for this game, not real ones: they are stored as plain text in Vercel.
+3. **Redeploy.** A "👤 Log in" link appears in the header.
+
+How it behaves:
+- **Adding a player:** edit `PLAYERS` and redeploy. Nobody else is logged out.
+- **Changing a password** logs that player out on every device. **Removing a player** blocks their login; their saved progress stays in the database.
+- **Guests** can still play; their progress stays on that device. The first time someone logs in on a device, any guest progress there moves into their account, if the account has none yet.
+- **Two devices:** progress saves about a second after each answer. If two devices play at once, the newest saved copy wins and the other device switches to it. At most the last few answers on that device are lost.
+- **Offline:** answers stay on the device (the header shows ⚠️) and are sent when it is back online.
+- **AI tutor:** when logins are on, only logged-in players (or someone with `TUTOR_PASSCODE`) can use Professor Owl, so strangers can't spend your API key.
+- **Wrong passwords:** after 10 wrong tries, that player's login pauses for 15 minutes.
 
 Any static host works too (GitHub Pages, Netlify, an S3 bucket). Without the `/api/tutor` function the AI features just stay hidden.
 
@@ -89,6 +114,8 @@ Generates about 40,000 questions (every topic, every level) and checks:
 - **an independent oracle:** every plain arithmetic prompt (`52 + 999 = ?`, `2<sup>10</sup> = ?`, ...) and every Fibonacci question is recomputed separately and compared. About 19,000 questions per run. (Checked by breaking the addition code on purpose: the oracle caught it.)
 - unit tests for the answer checker (`1,051` = `1051`, `6/8` = `3/4` where allowed, `3 r 2` = `3R2`, `−7` = `-7`).
 
+It also tests the site password (`tests/middleware.test.mjs`) and logins and saving (`tests/progress.test.mjs`). The saving tests run against the local file store and, if `redis-server` is installed, against a real Redis behind an Upstash-style REST endpoint. They include five devices saving at once, where exactly one must win.
+
 ## Project layout
 
 ```
@@ -99,9 +126,13 @@ js/engine.js        saved state (localStorage), adaptive difficulty, XP, badges
 js/check.js         answer checking (numbers, fractions, remainders)
 js/ai.js            browser client for the AI tutor, including story checks
 js/fx.js            confetti, sounds, read-aloud
+js/account.js       log in / out and progress sync
 js/topics/*.js      one file per topic: generator plus lesson
 api/tutor.js        AI tutor endpoint (Claude API; the key stays on the server)
-server.mjs          local dev server (static files + /api/tutor)
+api/progress.js     player login and saved progress
+api/_lib/           accounts and tokens; progress store (Upstash Redis, or files locally)
+middleware.js       optional site password (SITE_PASSWORD)
+server.mjs          local dev server (static files + /api/*; saves to .data/)
 tests/              generator and checker tests
 ```
 

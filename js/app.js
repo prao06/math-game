@@ -1,15 +1,39 @@
 import { TOPICS, MAX_LEVEL, topicById } from './topics/index.js';
-import { load, save, reset, nextQuestion, record, topicLevel, playerLevel, xpForLevel, rank, BADGES, AVATARS, checkBadges } from './engine.js';
+import { load, save, saveLocal, hydrate, reset, useProfile, forgetProfile, onSave, hasProgress, nextQuestion, record, topicLevel, playerLevel, xpForLevel, rank, BADGES, AVATARS, checkBadges } from './engine.js';
 import { isCorrect } from './check.js';
 import { beep, confetti, speak, toast } from './fx.js';
 import * as ai from './ai.js';
+import * as account from './account.js';
 
+if (account.current()) useProfile(account.current().user);
 let S = load();
+onSave((s) => account.queue(s));
+account.onConflict((p) => {
+  S = hydrate(p); saveLocal(S);
+  toast('☁️ Loaded newer progress from another device');
+  if (!location.hash.startsWith('#/play')) route();
+});
 const $app = document.getElementById('app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const go = (hash) => { location.hash = hash; };
 let aiOK = false;
-ai.available().then((ok) => { aiOK = ok && S.settings.ai; });
+const refreshAI = () => ai.available().then((ok) => { aiOK = ok && S.settings.ai; });
+refreshAI();
+
+// ---------------- Account link in the header ----------------
+const SYNC = { saved: ['☁️', 'Progress saved'], pending: ['⏳', 'Saving soon…'], saving: ['⏳', 'Saving…'], offline: ['⚠️', 'Not saved yet: no connection. It will save when you are back online.'], expired: ['🔒', 'Log in again to keep saving'] };
+const $acct = document.getElementById('acct');
+async function renderAcct() {
+  const a = account.current();
+  if (a) {
+    const [icon, text] = SYNC[account.getStatus()];
+    $acct.hidden = false; $acct.textContent = `${icon} ${a.user}`; $acct.title = text;
+  } else {
+    $acct.textContent = '👤 Log in'; $acct.title = 'Log in to save your progress';
+    $acct.hidden = !(await account.enabled());
+  }
+}
+account.onStatus(() => { renderAcct(); });
 
 const PRAISE = ['Brilliant!', 'Super!', 'You got it!', 'Amazing!', 'Math magic! ✨', 'Genius move!', 'Nailed it!', 'Fantastic!'];
 const ENCOURAGE = ['Not quite — have another go!', 'So close! Try again.', 'Hmm, check that one more time.'];
@@ -21,8 +45,9 @@ function route() {
   speechSynthesis?.cancel?.();
   const [, view, a, b] = location.hash.split('/');
   window.scrollTo(0, 0);
-  if (!S.name && view !== 'grownups') return renderWelcome();
+  if (!S.name && view !== 'grownups' && view !== 'login') return renderWelcome();
   switch (view) {
+    case 'login': return renderLogin();
     case 'play': return startPlay(a, b);
     case 'learn': return a ? renderLesson(a) : renderLearn();
     case 'trophies': return renderTrophies();
@@ -44,7 +69,11 @@ function renderWelcome() {
       <p>Pick your buddy:</p>
       <div class="row" style="justify-content:center" id="avatars">${AVATARS.map((a) => `<button class="btn ghost small" data-a="${a}" style="font-size:32px" aria-label="${a}">${a}</button>`).join('')}</div>
       <p style="margin-top:24px"><button class="btn" id="start">Let's go! 🚀</button></p>
+      <p class="muted" id="haveLogin" hidden>Have a login? <a href="#/login">Log in</a> to keep your progress on any device.</p>
     </div>`;
+  const user = account.current()?.user;
+  if (user) document.getElementById('name').value = user[0].toUpperCase() + user.slice(1);
+  else account.enabled().then((on) => { const p = document.getElementById('haveLogin'); if (p) p.hidden = !on; });
   const pickAv = (a) => { avatar = a; document.querySelectorAll('#avatars button').forEach((b) => (b.style.outline = b.dataset.a === a ? '4px solid var(--brand)' : '')); };
   pickAv(avatar);
   document.getElementById('avatars').onclick = (e) => { if (e.target.dataset.a) pickAv(e.target.dataset.a); };
@@ -57,6 +86,81 @@ function renderWelcome() {
   // Block body on purpose: a handler that returns false cancels the keypress, which blocked typing.
   document.getElementById('name').onkeydown = (e) => { if (e.key === 'Enter') start(); };
   document.getElementById('name').focus();
+}
+
+// ---------------- Log in ----------------
+function renderLogin() {
+  const a = account.current();
+  if (a) {
+    $app.innerHTML = `
+      <div class="card center" style="max-width:560px;margin:30px auto">
+        <div class="avatar">${S.avatar}</div>
+        <h1>Hi${S.name ? `, ${esc(S.name)}` : ''}!</h1>
+        <p>You're logged in as <b>${esc(a.user)}</b>. Your progress is saved to your account, so you can carry on from any device.</p>
+        <p class="muted" id="syncText"></p>
+        <div class="row" style="justify-content:center"><a class="btn" href="#/">Keep playing ▶</a><button class="btn ghost" id="logout">Log out</button></div>
+      </div>`;
+    document.getElementById('syncText').textContent = SYNC[account.getStatus()][1];
+    const btn = document.getElementById('logout');
+    btn.onclick = async () => {
+      btn.disabled = true;
+      await account.flush();
+      // Don't silently drop answers that haven't reached the server.
+      if (account.current()?.dirty && !btn.dataset.armed) {
+        btn.dataset.armed = '1'; btn.disabled = false;
+        btn.textContent = 'Not saved yet! Tap again to log out anyway';
+        return;
+      }
+      account.logout();
+      forgetProfile(a.user); // don't leave this player's copy on a shared device
+      useProfile(null);
+      S = load();
+      refreshAI(); renderAcct();
+      toast('Logged out');
+      go('#/');
+    };
+    return;
+  }
+  $app.innerHTML = `
+    <div class="card center" style="max-width:560px;margin:30px auto">
+      <div class="avatar">🔑</div>
+      <h1>Log in</h1>
+      <p>Log in to save your progress, so you can carry on from any device.</p>
+      <form id="loginForm" class="settings" style="max-width:340px;margin:0 auto;text-align:left">
+        <label style="display:block">Your login name<br><input id="lu" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" required style="font:inherit;font-size:22px;padding:8px;width:100%;border-radius:12px;border:3px solid var(--line)"></label>
+        <label style="display:block;margin-top:10px">Password<br><input id="lp" type="password" autocomplete="current-password" maxlength="60" required style="font:inherit;font-size:22px;padding:8px;width:100%;border-radius:12px;border:3px solid var(--line)"></label>
+        <p id="loginMsg" style="color:var(--bad);min-height:1.4em" role="alert"></p>
+        <button class="btn" type="submit" id="loginBtn" style="width:100%">Log in 🚀</button>
+      </form>
+      <p class="muted" style="margin-top:18px">Ask a grown-up for your login. No login? You can still play: your progress stays on this device.</p>
+      <p><a href="#/">← Back</a></p>
+    </div>`;
+  const form = document.getElementById('loginForm'), btn = document.getElementById('loginBtn'), msg = document.getElementById('loginMsg');
+  account.enabled().then((on) => { if (!on) { msg.textContent = 'Logins are not switched on for this site yet.'; btn.disabled = true; } });
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    btn.disabled = true; msg.textContent = '';
+    try {
+      const r = await account.login(document.getElementById('lu').value, document.getElementById('lp').value);
+      const guest = S;
+      useProfile(r.user);
+      if (r.progress) {
+        S = hydrate(r.progress); saveLocal(S); // the account's saved progress wins
+        toast(`Welcome back${S.name ? `, ${S.name}` : ''}! ☁️`);
+      } else if (hasProgress(guest) || guest.name) {
+        S = guest; forgetProfile(null); save(S); // first login on this device: bring the guest progress along
+        toast('Your progress is now saved to your account ☁️');
+      } else {
+        S = load();
+      }
+      refreshAI(); renderAcct();
+      go('#/');
+    } catch (err) {
+      msg.textContent = err.message;
+      btn.disabled = false;
+    }
+  };
+  document.getElementById('lu').focus();
 }
 
 // ---------------- Home ----------------
@@ -344,7 +448,8 @@ const chatLog = [];
 function renderChat(el) {
   if (!aiOK) {
     el.innerHTML = `<p>Professor Owl can answer any math question you're curious about — like <i>"Why can't you divide by zero?"</i> or <i>"What's the biggest number?"</i></p>
-      <p class="muted">Ask a grown-up to switch on the AI tutor (see the Grown-ups page).</p>`;
+      <p class="muted" id="owlOff">Ask a grown-up to switch on the AI tutor (see the Grown-ups page).</p>`;
+    ai.needsLogin().then((n) => { const p = el.querySelector('#owlOff'); if (n && p) p.innerHTML = '<a href="#/login">Log in</a> to chat with Professor Owl.'; });
     ai.available().then((ok) => { aiOK = ok && S.settings.ai; if (aiOK) renderChat(el); });
     return;
   }
@@ -411,9 +516,11 @@ function renderGrownups() {
       <h3>Set a starting level</h3>
       <p class="muted">Already know your child is ahead in a topic? Set it here.</p>
       ${TOPICS.map((t) => `<label>${t.emoji} ${t.name} <input type="number" min="1" max="10" value="${topicLevel(S, t.id)}" data-level="${t.id}" style="width:70px;font:inherit;padding:4px;border-radius:8px;border:2px solid var(--line)"></label>`).join('')}
-      <div class="row" style="margin-top:16px"><button class="btn good" id="saveSet">Save</button><button class="btn ghost" id="export">Download progress</button><button class="btn ghost" id="wipe" style="color:var(--bad)">Reset all progress</button></div>
+      <div class="row" style="margin-top:16px"><button class="btn good" id="saveSet">Save</button><button class="btn ghost" id="export">Download progress</button><button class="btn ghost" id="wipe" style="color:var(--bad)">Reset all progress${account.current() ? ` for ${esc(account.current().user)}` : ''}</button></div>
     </div>`;
-  ai.available().then((ok) => { document.getElementById('aiStatus').textContent = ok ? '✅ AI tutor server is reachable.' : '⚪ No AI tutor server found. The game works fully without it. See README to enable.'; });
+  Promise.all([ai.available(), ai.needsLogin()]).then(([ok, login]) => {
+    document.getElementById('aiStatus').textContent = ok ? '✅ AI tutor server is reachable.' : login ? '🔒 The AI tutor is on for logged-in players. Log in to use it.' : '⚪ No AI tutor server found. The game works fully without it. See README to enable.';
+  });
   document.getElementById('saveSet').onclick = () => {
     S.name = document.getElementById('setName').value.trim() || S.name;
     S.settings.sound = document.getElementById('setSound').checked;
@@ -427,7 +534,7 @@ function renderGrownups() {
       if (v !== topicLevel(S, inp.dataset.level)) S.topics[inp.dataset.level].rating = v;
     });
     save(S);
-    ai.available().then((ok) => { aiOK = ok && S.settings.ai; });
+    refreshAI();
     toast('Saved ✓');
   };
   document.getElementById('export').onclick = () => {
@@ -438,12 +545,19 @@ function renderGrownups() {
   // Two-step confirm inside the page (browser confirm() dialogs are blocked in some embeds).
   const wipe = document.getElementById('wipe');
   wipe.onclick = () => {
-    if (!wipe.dataset.armed) { wipe.dataset.armed = '1'; wipe.textContent = 'Tap again to erase everything'; setTimeout(() => { delete wipe.dataset.armed; wipe.textContent = 'Reset all progress'; }, 4000); return; }
-    S = reset(); go('#/'); route();
+    if (!wipe.dataset.armed) { const label = wipe.textContent; wipe.dataset.armed = '1'; wipe.textContent = 'Tap again to erase everything'; setTimeout(() => { delete wipe.dataset.armed; wipe.textContent = label; }, 4000); return; }
+    S = reset(); save(S); go('#/'); route();
   };
 }
 
 // Test hook: only exposed with ?debug in the URL.
-if (new URLSearchParams(location.search).has('debug')) window.__mq = { get q() { return session?.q; }, get state() { return S; } };
+if (new URLSearchParams(location.search).has('debug')) window.__mq = { get q() { return session?.q; }, get state() { return S; }, account };
 
 route();
+renderAcct();
+// Signed in? Pick up anything saved on another device since this one last synced.
+account.refresh(S).then((p) => {
+  if (!p) return;
+  S = hydrate(p); saveLocal(S);
+  if (!location.hash.startsWith('#/play')) route();
+});
