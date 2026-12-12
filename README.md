@@ -54,6 +54,7 @@ ANTHROPIC_API_KEY=sk-ant-... npm start
    - `ANTHROPIC_API_KEY`: your Claude API key (from console.anthropic.com).
    - `TUTOR_PASSCODE` (**recommended**): any secret word. Without it, anyone who finds your URL can use your API key through the tutor. Enter the same word on the Grown-ups page.
    - `TUTOR_MODEL` (optional): defaults to `claude-opus-5-5`.
+   - `SITE_PASSWORD` (optional): locks the whole site. The browser asks for a username and password: type anything as the username, and this as the password. It also protects the tutor, so you can skip `TUTOR_PASSCODE` when it is set. Leave it unset for an open site. The check is in `middleware.js`.
 
 Any static host works too (GitHub Pages, Netlify, an S3 bucket). Without the `/api/tutor` function the AI features just stay hidden.
 

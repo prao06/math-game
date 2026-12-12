@@ -19,7 +19,7 @@ http.createServer(async (req, res) => {
     return tutor(req, res);
   }
   const path = normalize(join(root, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname)));
-  if (!path.startsWith(root) || /[\\/](\.|node_modules|api|tests)/.test(path.slice(root.length - 1))) return res.writeHead(404).end('Not found');
+  if (!path.startsWith(root) || /[\\/](\.|node_modules|api|tests|middleware\.js|server\.mjs|package)/.test(path.slice(root.length - 1))) return res.writeHead(404).end('Not found');
   try {
     const data = await readFile(path);
     res.writeHead(200, { 'Content-Type': types[extname(path)] || 'application/octet-stream' }).end(data);
